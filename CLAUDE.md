@@ -8,7 +8,7 @@ kube-rs, deployed via Helm.
 - **Language**: Rust (edition 2021)
 - **K8s client**: kube-rs v0.98 + k8s-openapi v0.24
 - **License**: LGPL-3.0-or-later
-- **Registry**: ghcr.io/bemade/odoo-operator
+- **Registry**: ghcr.io/xtremxpert/odoo-operator
 
 ## Architecture
 
