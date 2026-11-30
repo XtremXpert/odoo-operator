@@ -9,7 +9,7 @@ keywords:
   - operator
   - kubernetes
   - bemade
-home: https://github.com/bemade/odoo-operator
+home: https://github.com/XtremXpert/odoo-operator
 maintainers:
   - name: Bemade Inc.
     email: marc@bemade.org
