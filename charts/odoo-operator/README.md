@@ -71,7 +71,7 @@ helm install odoo-operator ./odoo-operator \
 
 | Parameter | Description | Default |
 |-----------|-------------|---------|
-| `operator.image` | Operator container image | `ghcr.io/bemade/odoo-operator` |
+| `operator.image` | Operator container image | `ghcr.io/xtremxpert/odoo-operator` |
 | `operator.resources.requests.cpu` | CPU request | `50m` |
 | `operator.resources.requests.memory` | Memory request | `64Mi` |
 | `operator.resources.limits.cpu` | CPU limit | `250m` |
@@ -88,7 +88,7 @@ the registry domain.
 
 | Parameter | Description | Default |
 |-----------|-------------|---------|
-| `imagePullSecrets[].domain` | Registry domain | `registry.bemade.org` |
+| `imagePullSecrets[].domain` | Registry domain | *(empty)* |
 | `imagePullSecrets[].username` | Registry username | `username` |
 | `imagePullSecrets[].password` | Registry password | `password` |
 
@@ -157,7 +157,7 @@ These defaults apply to new OdooInstance resources:
 
 ```yaml
 operator:
-  image: ghcr.io/bemade/odoo-operator
+  image: ghcr.io/xtremxpert/odoo-operator
   resources:
     requests:
       cpu: 100m
@@ -167,7 +167,7 @@ operator:
       memory: 512Mi
 
 imagePullSecrets:
-  - domain: registry.bemade.org
+  - domain: ghcr.io
     username: myuser
     password: mypassword
 
