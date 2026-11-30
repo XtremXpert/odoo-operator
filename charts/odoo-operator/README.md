@@ -1,418 +1,121 @@
-# Odoo Operator Helm Chart
+# Default values for odoo-operator.
+# This is a YAML-formatted file.
+# Declare variables to be passed into your templates.
 
-A Helm chart for deploying the Odoo Operator on Kubernetes.
-
-## Overview
-
-This chart deploys:
-- The Odoo Operator deployment
-- Custom Resource Definitions (CRDs) for OdooInstance, OdooBackupJob, and OdooRestoreJob
-- RBAC resources (ServiceAccount, ClusterRole, ClusterRoleBinding)
-- ConfigMaps for operator configuration
-- Standard Kubernetes Ingress support (or Gateway API HTTPRoute)
-
-## One operator per cluster
-
-The operator is a cluster-wide singleton. Exactly one operator pod may run
-in a cluster at any time.
-
-- **No leader election.** Every operator pod reconciles every OdooInstance and
-  server-side applies the same child objects under the same field manager. Two
-  pods, especially two different versions, fight over those objects: tenant
-  Deployments flap between two specs, pods are created and killed in a loop,
-  and the database can run out of connections.
-- **`replicas` is fixed at 1** in the chart. It is not a value on purpose; do
-  not patch or scale the operator Deployment above 1.
-- **Upgrades use the `Recreate` strategy.** The old operator pod is stopped
-  before the new one starts, so there is a short window with no operator and
-  no admission webhook: the old pod's shutdown (it lets in-flight reconciles
-  finish), then the new pod's image pull and start-up until it passes its
-  readiness probe. Nothing is reconciled during that window; reconciliation
-  resumes when the new pod starts. The validating webhook has
-  `failurePolicy: Fail` and intercepts `UPDATE` on OdooInstances, so **updates
-  to OdooInstances are rejected during that window** (creates and deletes are
-  not intercepted). Retry any such write after the upgrade. Running
-  `helm upgrade --wait` makes Helm wait for the new pod before it runs the
-  chart's post-upgrade migration hook, which may itself patch OdooInstances.
-- **Never install the chart twice against the same cluster**, for example as
-  two Helm releases in different namespaces. Each release runs its own operator
-  and the two will fight exactly as described above.
-
-## Prerequisites
-
-- Kubernetes 1.20+
-- Helm 3.x
-- PostgreSQL database accessible from the cluster
-- cert-manager (for TLS certificates)
-- S3-compatible storage for backups (MinIO, AWS S3, etc.)
-
-## Installation
-
-### Quick Install
-
-```bash
-helm install odoo-operator ./odoo-operator \
-  --namespace odoo-operator \
-  --create-namespace
-```
-
-### With Custom Values
-
-```bash
-helm install odoo-operator ./odoo-operator \
-  --namespace odoo-operator \
-  --create-namespace \
-  -f my-values.yaml
-```
-
-## Configuration
-
-### Operator Settings
-
-| Parameter | Description | Default |
-|-----------|-------------|---------|
-| `operator.image` | Operator container image | `ghcr.io/bemade/odoo-operator` |
-| `operator.resources.requests.cpu` | CPU request | `50m` |
-| `operator.resources.requests.memory` | Memory request | `64Mi` |
-| `operator.resources.limits.cpu` | CPU limit | `250m` |
-| `operator.resources.limits.memory` | Memory limit | `256Mi` |
-| `operator.affinity` | Pod affinity rules | `{}` |
-| `operator.tolerations` | Pod tolerations | `[]` |
-| `operator.annotations` | Pod annotations | `{}` |
-
-### Image Pull Secrets
-
-The image pull secrets are used to authenticate with the container registry for pulling
-Odoo instance images. Multiple secrets can be specified if needed, usually named after
-the registry domain.
-
-| Parameter | Description | Default |
-|-----------|-------------|---------|
-| `imagePullSecrets[].domain` | Registry domain | `registry.bemade.org` |
-| `imagePullSecrets[].username` | Registry username | `username` |
-| `imagePullSecrets[].password` | Registry password | `password` |
-
-### PostgreSQL Cluster Configuration
-
-The operator requires a Kubernetes secret containing PostgreSQL cluster configurations. **Exactly one cluster must have `default: true`** - this cluster is used for instances that don't specify a cluster and for migrating existing instances during upgrades.
-
-#### 1. Create the secret
-
-Create a file `clusters.yaml` with your cluster configurations:
-
-```yaml
-main:
-  host: "postgres.postgres.svc.cluster.local"
-  port: 5432
-  adminUser: "postgres"
-  adminPassword: "your-secure-password"
-  default: true
-analytics:
-  host: "analytics-db.database.svc.cluster.local"
-  port: 5432
-  adminUser: "postgres"
-  adminPassword: "another-secure-password"
-  default: false
-```
-
-Then create the secret:
-
-```bash
-kubectl create secret generic postgres-clusters -n odoo-operator \
-  --from-file=clusters.yaml=clusters.yaml
-```
-
-#### 2. Reference the secret in values
-
-| Parameter | Description | Default |
-|-----------|-------------|---------|
-| `postgresClustersSecretRef.name` | Name of the secret containing clusters.yaml | *(required)* |
-
-```yaml
-postgresClustersSecretRef:
-  name: "postgres-clusters"
-```
-
-OdooInstances can specify which cluster to use via `spec.database.cluster`. If not specified, the default cluster is used.
-
-### Default Instance Settings
-
-These defaults apply to new OdooInstance resources:
-
-| Parameter | Description | Default |
-|-----------|-------------|---------|
-| `defaults.odooImage` | Default Odoo image | `odoo:18.0` |
-| `defaults.storageClass` | Default storage class | `standard` |
-| `defaults.resources.requests.cpu` | Default CPU request | `400m` |
-| `defaults.resources.requests.memory` | Default memory request | `256Mi` |
-| `defaults.resources.limits.cpu` | Default CPU limit | `2000m` |
-| `defaults.resources.limits.memory` | Default memory limit | `4Gi` |
-| `defaults.affinity` | Default pod affinity | `{}` |
-| `defaults.tolerations` | Default pod tolerations | `[]` |
-| `defaults.ingressClass` | Default ingress class for created Ingresses (optional) | *(unset; cluster default)* |
-| `defaults.gatewayRefName` | Default Gateway name for HTTPRoute parentRef | *(unset)* |
-| `defaults.gatewayRefNamespace` | Default Gateway namespace for HTTPRoute parentRef | *(unset)* |
-
-## Example values.yaml
-
-```yaml
+# Operator deployment configuration
 operator:
-  image: ghcr.io/bemade/odoo-operator
+  # Operator container image (include the tag, e.g. registry.bemade.org/bemade/odoo-operator:v0.12.0)
+  image: ghcr.io/xtremxpert/odoo-operator
+  # Resource limits and requests for the operator
   resources:
     requests:
-      cpu: 100m
-      memory: 128Mi
+      cpu: 50m
+      memory: 64Mi
     limits:
-      cpu: 500m
-      memory: 512Mi
+      cpu: 250m
+      memory: 256Mi
+  # Node placement
+  affinity: {}
+  tolerations: []
+  # Max terminal (Completed/Failed) job CRs retained per instance per type.
+  # Older ones are garbage-collected each reconcile so gather()'s CR list stays
+  # cheap. Set to 0 to disable garbage collection.
+  jobHistoryLimit: 10
 
-imagePullSecrets:
-  - domain: registry.bemade.org
-    username: myuser
-    password: mypassword
+# Image pull secrets for private registries
+imagePullSecrets: []
 
-postgresClustersSecretRef:
-  name: "postgres-clusters"
 
+# ── Pre-flight migration gate (1.9.0) ─────────────────────────────────────────
+# Starting with 1.9.0 the operator consumes `spec.environment` on OdooInstances
+# and rewrites `ir_mail_server` on staging refreshes / restores.  Every
+# pre-1.9 OdooInstance has no environment field and will be treated as
+# Staging by default — which means their ir_mail_server gets rewritten to
+# Mailpit (or disabled) on the next refresh/restore.
+#
+# Set this to `true` after you've explicitly tagged every production
+# OdooInstance with `spec.environment: Production`.  See
+# charts/odoo-operator/templates/_preflight.tpl for a migration script.
+productionInstancesIdentified: false
+
+# Default configuration applied by the operator when an OdooInstance does not
+# specify these fields. These are cluster-specific values that vary per installation.
 defaults:
-  odooImage: odoo:18.0
-  storageClass: "longhorn"
+  # Default Odoo container image when spec.image is not set.
+  odooImage: "odoo:18.0"
+  # Default StorageClass for filestore PVCs when spec.filestore.storageClass is not set.
+  storageClass: "standard"
+  # Default PVC size for filestore when spec.filestore.storageSize is not set.
+  storageSize: "2Gi"
+  # Default IngressClass when spec.ingress.class is not set. Leave empty to omit the annotation.
+  ingressClass: ""
+  # Default cert-manager ClusterIssuer when spec.ingress.issuer is not set.
+  ingressIssuer: ""
+  # Default Gateway API Gateway name for HTTPRoute parentRef.
+  # When both gatewayRefName and gatewayRefNamespace are non-empty,
+  # instances without an explicit gatewayRef get one automatically (creates
+  # HTTPRoute instead of Ingress).
+  gatewayRefName: ""
+  # Default Gateway API Gateway namespace for HTTPRoute parentRef.
+  gatewayRefNamespace: ""
+  # Default CPU/memory resource requests and limits for Odoo pods.
   resources:
     requests:
-      cpu: 500m
-      memory: 512Mi
+      cpu: 400m
+      memory: 256Mi
     limits:
-      cpu: 4000m
-      memory: 8Gi
-```
+      cpu: 2000m
+      memory: 4Gi
+  # Default node affinity for Odoo pods.
+  affinity: {}
+  # Default tolerations for Odoo pods.
+  tolerations: []
 
-## Custom Resource Definitions
+  # Mail server defaults injected into staging OdooInstances after neutralize.
+  # Staging instances get the `bemade.org/environment=staging` pod label,
+  # which a cluster NetworkPolicy (typically Calico) uses to deny egress to
+  # real SMTP/IMAP endpoints.  Pointing them at an in-cluster Mailpit gives
+  # developers a harmless place for mail to land.  Leave stagingSmtpHost
+  # empty to skip the auto-configuration — staging instances will then run
+  # with the neutralize sentinel (smtp_host=invalid, no outbound mail).
+  mail:
+    # Hostname of the Mailpit (or any SMTP sink) service staging instances
+    # should use for outbound mail.  Example:
+    # `mailpit.mailpit.svc.cluster.local`
+    stagingSmtpHost: ""
+    stagingSmtpPort: 1025
+    stagingSmtpEncryption: "none"   # "none" | "ssl" | "starttls"
 
-This chart installs five CRDs:
+# Validating webhook configuration
+webhook: {}
 
-### OdooInstance
+# Odoo Manager ServiceAccount (for external Odoo instances to manage the cluster)
+odooManager:
+  # Enable creation of ServiceAccount and RBAC for Odoo manager
+  enabled: false
+  # ServiceAccount name
+  serviceAccountName: "odoo-manager"
 
-Defines an Odoo deployment with all its configuration. The database is
-automatically initialized on creation (set `init.enabled: false` to skip).
-
-```yaml
-apiVersion: bemade.org/v1alpha1
-kind: OdooInstance
-metadata:
-  name: my-odoo
-spec:
-  image: odoo:18.0
-  replicas: 1
-  # Optional: the Odoo master password, from a Secret in the same namespace.
-  # Omit it and the operator generates one into the Secret
-  # `my-odoo-admin-password` (key `password`) and fills this in.
-  adminPasswordSecretRef:
-    name: my-odoo-master
-    key: password
-  ingress:
-    hosts:
-      - my-odoo.example.com
-    issuer: letsencrypt-prod
-  database:
-    cluster: main  # Optional: specify which PostgreSQL cluster to use
-    name: my-odoo  # Optional: custom database name (defaults to odoo_<uid>)
-```
-
-`spec.adminPassword` (the master password as a plaintext string) is
-**deprecated**: anyone who can read the OdooInstance can read it. It still
-works, but cannot be combined with `adminPasswordSecretRef`. See
-[Moving the master password to a Secret](#moving-the-master-password-to-a-secret).
-
-### OdooInitJob
-
-Initializes a fresh database. Automatically created when `spec.init.enabled` is
-true (the default), but can also be created manually.
-
-```yaml
-apiVersion: bemade.org/v1alpha1
-kind: OdooInitJob
-metadata:
-  name: init-my-odoo
-spec:
-  odooInstanceRef:
-    name: my-odoo
-  modules:
-    - base
-    - sale
-```
-
-### OdooUpgradeJob
-
-Runs `odoo -u` against an existing database, then rolls the deployment.
-
-```yaml
-apiVersion: bemade.org/v1alpha1
-kind: OdooUpgradeJob
-metadata:
-  name: upgrade-my-odoo
-spec:
-  odooInstanceRef:
-    name: my-odoo
-  modules:
-    - all
-```
-
-### OdooBackupJob
-
-Triggers a backup to S3-compatible storage.
-
-```yaml
-apiVersion: bemade.org/v1alpha1
-kind: OdooBackupJob
-metadata:
-  name: backup-my-odoo
-spec:
-  odooInstanceRef:
-    name: my-odoo
-  format: zip
-  destination:
-    bucket: backups
-    objectKey: my-odoo/backup.zip
-    endpoint: https://minio.example.com
-    s3CredentialsSecretRef:
-      name: s3-credentials
-```
-
-### OdooRestoreJob
-
-Restores a backup to an OdooInstance.
-
-```yaml
-apiVersion: bemade.org/v1alpha1
-kind: OdooRestoreJob
-metadata:
-  name: restore-my-odoo
-spec:
-  odooInstanceRef:
-    name: my-odoo
-  source:
-    type: s3
-    s3:
-      bucket: backups
-      objectKey: my-odoo/backup.zip
-      endpoint: https://minio.example.com
-      s3CredentialsSecretRef:
-        name: s3-credentials
-  neutralize: true
-```
-
-## Upgrading
-
-```bash
-helm upgrade odoo-operator ./odoo-operator \
-  --namespace odoo-operator \
-  --wait \
-  -f my-values.yaml
-```
-
-The operator Deployment uses the `Recreate` strategy, so the old pod stops
-before the new one starts and OdooInstance updates are rejected by the webhook
-for those few seconds. See [One operator per cluster](#one-operator-per-cluster).
-
-### Moving the master password to a Secret
-
-Instances that still set `spec.adminPassword` keep reconciling unchanged. To
-move one to a Secret without recreating it:
-
-```bash
-# 1. Create a Secret holding the current value, in the instance's namespace.
-kubectl -n <ns> create secret generic <instance>-master \
-  --from-literal=password='<current master password>'
-
-# 2. Switch the field in one patch: set the reference, drop the literal.
-kubectl -n <ns> patch odooinstance <instance> --type merge -p \
-  '{"spec":{"adminPassword":null,"adminPasswordSecretRef":{"name":"<instance>-master","key":"password"}}}'
-
-# 3. Confirm the rendered config is unchanged: same value, so the
-#    bemade.org/odoo-conf-hash pod annotation is unchanged and no pod restarts.
-kubectl -n <ns> get deploy <instance> \
-  -o jsonpath='{.spec.template.metadata.annotations.bemade\.org/odoo-conf-hash}'
-```
-
-If you manage instances with GitOps, make the same change in the manifest
-(remove `adminPassword`, add `adminPasswordSecretRef`). An instance with
-neither set gets a generated password in the Secret `<instance>-admin-password`;
-read it with
-`kubectl -n <ns> get secret <instance>-admin-password -o jsonpath='{.data.password}' | base64 -d`.
-An instance that had `adminPassword: ""` was running with Odoo's built-in
-default master password (`admin`); after upgrading it gets a generated one.
-
-### Upgrading to v0.10.0+ (Multi-Cluster PostgreSQL)
-
-Version 0.10.0 introduces multi-cluster PostgreSQL support. When upgrading from earlier versions:
-
-1. **Required**: Create a secret containing your PostgreSQL cluster configuration (see above)
-2. **Required**: Add `postgresClustersSecretRef.name` to your values file
-3. The upgrade will automatically migrate existing OdooInstances to use the default cluster
-4. You can then optionally update individual instances to use different clusters via `spec.database.cluster`
-
-Example migration:
-```bash
-# 1. Create clusters.yaml file
-cat > clusters.yaml << EOF
-main:
-  host: "postgres.database.svc.cluster.local"
-  port: 5432
-  adminUser: "postgres"
-  adminPassword: "your-password"
-  default: true
-EOF
-
-# 2. Create the secret
-kubectl create secret generic postgres-clusters -n odoo-operator \
-  --from-file=clusters.yaml=clusters.yaml
-
-# 3. Upgrade with the secret reference
-helm upgrade odoo-operator ./odoo-operator -n odoo-operator \
-  --set postgresClustersSecretRef.name=postgres-clusters
-```
-
-**Note**: CRDs have `helm.sh/resource-policy: keep` annotation, so they won't be deleted on uninstall.
-
-## Uninstalling
-
-```bash
-helm uninstall odoo-operator --namespace odoo-operator
-```
-
-To also remove CRDs (this will delete all OdooInstance resources!):
-
-```bash
-kubectl delete crd odooinstances.bemade.org
-kubectl delete crd odooinitjobs.bemade.org
-kubectl delete crd odooupgradejobs.bemade.org
-kubectl delete crd odoobackupjobs.bemade.org
-kubectl delete crd odoorestorejobs.bemade.org
-```
-
-## Troubleshooting
-
-### Check Operator Logs
-
-```bash
-kubectl logs -n odoo-operator deployment/odoo-operator -f
-```
-
-### Check OdooInstance Status
-
-```bash
-kubectl get odooinstances -A
-kubectl describe odooinstance my-odoo
-```
-
-### Check Backup/Restore Jobs
-
-```bash
-kubectl get odoobackupjobs -A
-kubectl get odoorestorejobs -A
-kubectl get jobs -n <namespace>
-```
-
-## License
-
-LGPLv3
+# PostgreSQL cluster configuration
+# Reference an existing secret containing the cluster configuration.
+# The secret must contain a clusters.yaml key with YAML content like:
+#
+#   main:
+#     host: "postgres.postgres.svc.cluster.local"
+#     port: 5432
+#     adminUser: "postgres"
+#     adminPassword: "secret"
+#     default: true
+#   analytics:
+#     host: "analytics-db.database.svc.cluster.local"
+#     port: 5432
+#     adminUser: "postgres"
+#     adminPassword: "secret"
+#     default: false
+#
+# Exactly one cluster must have 'default: true'.
+# Create the secret before installing the chart:
+#   kubectl create secret generic postgres-clusters -n odoo-operator \
+#     --from-file=clusters.yaml=my-clusters.yaml
+postgresClustersSecretRef:
+  name: ""  # Required: name of the secret containing clusters.yaml
