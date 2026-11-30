@@ -12,7 +12,7 @@
 #   pgcluster    create the pg/pg-main cluster + the operator's postgres-clusters Secret
 #   mailpit      deploy Mailpit, the SMTP sink for staging instances
 #   operator     install a RELEASED odoo-operator (chart from `git archive <tag>`,
-#                image ghcr.io/bemade/odoo-operator:<tag>); also the rollback path
+#                image ghcr.io/xtremxpert/odoo-operator:<tag>); also the rollback path
 #   demo         create demo/prod (Production) and demo/staging (Staging)
 #   smoke        run ./smoke.sh (default sequence)
 #
@@ -29,7 +29,7 @@ MINIKUBE_MEMORY="${MINIKUBE_MEMORY:-16g}"
 MINIKUBE_DISK="${MINIKUBE_DISK:-60g}"
 CERT_MANAGER_VERSION="${CERT_MANAGER_VERSION:-v1.21.1}"
 CNPG_CHART_VERSION="${CNPG_CHART_VERSION:-0.29.0}"
-OPERATOR_IMAGE_REPO="${OPERATOR_IMAGE_REPO:-ghcr.io/bemade/odoo-operator}"
+OPERATOR_IMAGE_REPO="${OPERATOR_IMAGE_REPO:-ghcr.io/xtremxpert/odoo-operator}"
 VERSION="${ODOO_OPERATOR_VERSION:-}"
 
 step_cluster() {
