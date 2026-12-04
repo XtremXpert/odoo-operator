@@ -14,7 +14,7 @@ use serde_json::json;
 use std::collections::BTreeMap;
 use tracing::{info, warn};
 
-use crate::crd::odoo_instance::OdooInstance;
+use crate::crd::odoo_instance::{OdooInstance, OdooInstancePhase};
 use crate::error::Result;
 use crate::postgres::PostgresClusterConfig;
 
@@ -64,12 +64,57 @@ impl State for MigratingDatabase {
     }
 }
 
-/// Scale down deployments, create migration Job, store state.
-/// Called by the `BeginDatabaseMigration` transition action.
+/// Record the migration and scale both deployments down, then let the caller
+/// create the migration Job.  Called by the `BeginDatabaseMigration`
+/// transition action.
 pub async fn begin_database_migration(instance: &OdooInstance, ctx: &Context) -> Result<()> {
     let ns = instance.namespace().unwrap_or_default();
     let inst_name = instance.name_any();
     let client = &ctx.client;
+
+    // Resolve both clusters first: a config error here must not be paid for by
+    // an outage below.
+    let old_cluster_name = instance
+        .status
+        .as_ref()
+        .and_then(|s| s.active_cluster.as_deref())
+        .ok_or_else(|| {
+            crate::error::Error::config("cannot begin database migration: activeCluster not set")
+        })?;
+    let (new_cluster_name, new_pg) =
+        super::super::odoo_instance::load_postgres_cluster(ctx, instance).await?;
+
+    // Persist the migration *before* the first destructive step.
+    //
+    // The reconcile writes `status.ready` and the Ready condition from the
+    // phase stored on the object, and the state machine only patches a
+    // transition's destination phase *after* its actions have succeeded.  A
+    // begin that fails half-way — the destination cluster refuses the version
+    // probe, the credentials no longer match, the Job is rejected — therefore
+    // used to leave the instance in `Running`: Ready=True while its
+    // deployments had just been scaled to zero, and every retry killed the pod
+    // again.  Writing the phase first makes the failure truthful and lets the
+    // ordinary "job failed/absent" guard roll back to the cluster that still
+    // holds the data.
+    let api: Api<OdooInstance> = Api::namespaced(client.clone(), &ns);
+    let intent = json!({
+        "status": {
+            "phase": format!("{}", OdooInstancePhase::MigratingDatabase),
+            "dbMigrationJobName": null,
+            "migrationPreviousCluster": old_cluster_name,
+            "message": format!(
+                "Migrating database from cluster {old_cluster_name} to {new_cluster_name}"
+            ),
+        }
+    });
+    api.patch_status(
+        &inst_name,
+        &PatchParams::apply(FIELD_MANAGER),
+        &Patch::Merge(&intent),
+    )
+    .await?;
+
+    let old_pg = load_postgres_cluster_by_name(ctx, old_cluster_name).await?;
 
     // Scale down both deployments, then wait for the pods to actually go away.
     // Scaling only patches `replicas: 0`; Odoo shuts down gracefully and keeps
@@ -86,20 +131,6 @@ pub async fn begin_database_migration(instance: &OdooInstance, ctx: &Context) ->
         POD_TERMINATION_TIMEOUT,
     )
     .await?;
-
-    // Load old cluster config (from status.activeCluster).
-    let old_cluster_name = instance
-        .status
-        .as_ref()
-        .and_then(|s| s.active_cluster.as_deref())
-        .ok_or_else(|| {
-            crate::error::Error::config("cannot begin database migration: activeCluster not set")
-        })?;
-    let old_pg = load_postgres_cluster_by_name(ctx, old_cluster_name).await?;
-
-    // Load new cluster config (from spec.database.cluster / default).
-    let (new_cluster_name, new_pg) =
-        super::super::odoo_instance::load_postgres_cluster(ctx, instance).await?;
 
     // Build env vars with connection details for both clusters.
     let odoo_conf_name = format!("{inst_name}-odoo-conf");
