@@ -343,8 +343,17 @@ pub fn is_ephemeral(instance: &OdooInstance) -> bool {
 /// Image carrying pg client tools (`psql`, `pg_dump`, `pg_restore`, `createdb`)
 /// that match a server major version. pg_dump/pg_restore must be ≥ the server
 /// major on both ends of a pipe, so callers should pass `max(src_major, dst_major)`.
+///
+/// The Debian tag is deliberate, not cosmetic. It tracks the newest minor
+/// release, while `-alpine` lags by one or more: a pg_dump older than the
+/// source server emits catalog attributes the destination rejects. Seen on
+/// 2026-12-05 — `postgres:17-alpine` carried pg_dump 17.11 against a 17.12
+/// source, the dump held 11 217 `pg_attver` clauses, a 17.6 destination
+/// refused every one of them, and the restore failed with "unrecognized
+/// parameter". Matching majors is not enough: the client must not be older
+/// than the server's minor.
 pub fn pg_tools_image(major: u32) -> String {
-    format!("postgres:{major}-alpine")
+    format!("postgres:{major}")
 }
 
 // ── OdooJobBuilder ──────────────────────────────────────────────────────────
