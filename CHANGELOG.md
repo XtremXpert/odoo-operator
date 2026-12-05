@@ -1,5 +1,18 @@
 # Changelog
 
+## [3.1.2](https://github.com/XtremXpert/odoo-operator/compare/v3.1.1...v3.1.2) (2026-12-05)
+
+
+### Bug Fixes
+
+* **migrating-database:** persist the migration before scaling down ([b4c1499](https://github.com/XtremXpert/odoo-operator/commit/b4c14997e3372619132a9841df22c89f38b62643))
+* **migrating-database:** persist the migration before scaling down ([2fa7519](https://github.com/XtremXpert/odoo-operator/commit/2fa7519b90408c28a8bdc216d931c6e36b0d0796))
+
+
+### Reverts
+
+* restaurer le README du chart écrasé par erreur ([c3f431f](https://github.com/XtremXpert/odoo-operator/commit/c3f431fcfb6dc1f2c9f40a80701c9e0c70d4d9a0))
+
 ## [3.1.1](https://github.com/XtremXpert/odoo-operator/compare/v3.1.0...v3.1.1) (2026-11-15)
 
 
