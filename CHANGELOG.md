@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.1.3](https://github.com/XtremXpert/odoo-operator/compare/v3.1.2...v3.1.3) (2026-12-05)
+
+
+### Bug Fixes
+
+* **pg-tools:** prendre l'image Debian, pas l'alpine ([97ee729](https://github.com/XtremXpert/odoo-operator/commit/97ee729fd9809d2cd10a266fce09ef58631aecfc))
+* **pg-tools:** prendre l'image Debian, pas l'alpine ([32b94c6](https://github.com/XtremXpert/odoo-operator/commit/32b94c6968d952eb66c3e0df5587bf4df5b5733a))
+
 ## [3.1.2](https://github.com/XtremXpert/odoo-operator/compare/v3.1.1...v3.1.2) (2026-12-05)
 
 
