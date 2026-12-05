@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.1.4](https://github.com/XtremXpert/odoo-operator/compare/v3.1.3...v3.1.4) (2026-12-05)
+
+
+### Bug Fixes
+
+* **migration:** préparer unaccent sur la destination avant de restaurer ([df34a23](https://github.com/XtremXpert/odoo-operator/commit/df34a2327e81d2777ed150377a099b88b16e22d4))
+* **migration:** préparer unaccent sur la destination avant de restaurer ([3e8ece7](https://github.com/XtremXpert/odoo-operator/commit/3e8ece70cd8ed13d95dfc55f1435ebe4c3dc96d5))
+
 ## [3.1.3](https://github.com/XtremXpert/odoo-operator/compare/v3.1.2...v3.1.3) (2026-12-05)
 
 
