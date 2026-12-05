@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use odoo_operator::controller::helpers::FIELD_MANAGER;
 use odoo_operator::crd::odoo_instance::{OdooInstance, OdooInstancePhase};
+use odoo_operator::helpers::odoo_username;
 
 use crate::common::*;
 
@@ -139,6 +140,14 @@ async fn migrate_database_from_running() {
         active_cluster,
         Some("secondary"),
         "activeCluster should be updated to 'secondary'"
+    );
+
+    // The source role — and therefore the database it owns — must survive the
+    // switch. The operator used to drop both, which destroyed the only local
+    // copy of the data (2026-12-05: six databases gone from the source cluster).
+    assert!(
+        !mock_pg().deleted_roles().contains(&odoo_username(ns, name)),
+        "a successful migration must keep the source role and database"
     );
 
     // Verify migration status fields are cleared.
@@ -495,5 +504,57 @@ async fn failed_migration_begin_rolls_back_instead_of_reporting_ready() {
         reverted,
         "a migration whose first probe fails must roll the spec back to the source cluster: \
          with the phase left at Running the instance keeps reporting Ready=True and retries forever"
+    );
+}
+
+// ─── Test: the source can still be dropped on demand ────────────────────────
+//
+// Keeping the source is the default since 2026-12-05. An instance that really
+// wants it reclaimed sets `odoo.bemade.org/drop-source-database: "true"` and the
+// old cleanup behaviour comes back.
+
+#[tokio::test]
+async fn migration_drops_the_source_when_annotation_asks() {
+    let name = "test-dbmig-drop-src";
+    let ctx = TestContext::new(name).await;
+    let (c, ns) = (&ctx.client, ctx.ns.as_str());
+
+    ensure_secondary_cluster(c).await;
+
+    let ready_handle = fast_track_to_running(&ctx, &format!("{name}-init")).await;
+    ready_handle.abort();
+
+    let api: Api<OdooInstance> = Api::namespaced(c.clone(), ns);
+    api.patch(
+        name,
+        &PatchParams::default(),
+        &Patch::Merge(&json!({
+            "metadata": {"annotations": {"odoo.bemade.org/drop-source-database": "true"}}
+        })),
+    )
+    .await
+    .unwrap();
+
+    patch_instance_spec(c, ns, name, json!({"database": {"cluster": "secondary"}})).await;
+
+    assert!(
+        wait_for_phase(c, ns, name, OdooInstancePhase::MigratingDatabase).await,
+        "expected MigratingDatabase"
+    );
+
+    fake_deployment_ready(c, ns, name, 0).await;
+    fake_deployment_ready(c, ns, &format!("{name}-cron"), 0).await;
+
+    let job_name = wait_for_db_migration_job(c, ns, &format!("{name}-migrate-db-")).await;
+    mock_pg().clear_deleted_roles();
+    fake_job_succeeded(c, ns, &job_name).await;
+
+    assert!(
+        wait_for_phase(c, ns, name, OdooInstancePhase::Starting).await,
+        "expected Starting after the migration"
+    );
+    assert!(
+        mock_pg().deleted_roles().contains(&odoo_username(ns, name)),
+        "the annotation must make the operator drop the source role and database"
     );
 }
