@@ -1087,6 +1087,7 @@ fn build_db_clone_job(
         .containers(vec![Container {
             name: "clone-db".into(),
             image: Some(image.into()),
+            image_pull_policy: Some("Always".into()),
             command: Some(vec!["/bin/sh".into(), "-c".into(), CLONE_DB_SCRIPT.into()]),
             env: Some(envs),
             ..Default::default()
