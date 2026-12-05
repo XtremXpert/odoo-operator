@@ -359,6 +359,8 @@ pub struct MockPostgresManager {
     database_exists_override: RwLock<HashMap<String, bool>>,
     // target_db -> number of drop_refresh_temp_databases calls for it.
     refresh_temp_sweeps: RwLock<HashMap<String, usize>>,
+    // cluster host -> error message to return from detect_server_major_version.
+    major_version_failures: RwLock<HashMap<String, String>>,
 }
 
 impl MockPostgresManager {
@@ -403,6 +405,21 @@ impl MockPostgresManager {
             .write()
             .unwrap()
             .remove(db_name);
+    }
+
+    /// Make the server-version probe fail for the cluster at `host`, as an
+    /// unreachable cluster or a rotated superuser password would.  The
+    /// migration begin probes the destination cluster before creating its Job.
+    pub fn fail_detect_major_version(&self, host: &str, msg: &str) {
+        self.major_version_failures
+            .write()
+            .unwrap()
+            .insert(host.to_string(), msg.to_string());
+    }
+
+    #[allow(dead_code)]
+    pub fn clear_detect_major_version_failure(&self, host: &str) {
+        self.major_version_failures.write().unwrap().remove(host);
     }
 }
 
@@ -493,7 +510,16 @@ impl PostgresManager for MockPostgresManager {
         Ok(vec![])
     }
 
-    async fn detect_server_major_version(&self, _: &PostgresClusterConfig) -> PgResult<u32> {
+    async fn detect_server_major_version(&self, pg: &PostgresClusterConfig) -> PgResult<u32> {
+        if let Some(msg) = self
+            .major_version_failures
+            .read()
+            .unwrap()
+            .get(&pg.host)
+            .cloned()
+        {
+            return Err(Error::config(msg));
+        }
         Ok(18)
     }
 

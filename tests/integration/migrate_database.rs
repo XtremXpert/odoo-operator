@@ -447,3 +447,53 @@ async fn migrate_database_waits_for_pods_to_terminate() {
         "expected MigratingDatabase once the pod terminated (job {job_name})"
     );
 }
+
+// ─── Test: a begin that fails must roll back, not stay Ready ────────────────
+//
+// Regression: `begin_database_migration` scaled the deployments to zero and
+// only then probed the two clusters.  When that probe failed — a stale
+// superuser password on the destination, as happened on maison-staging — the
+// transition's phase patch never ran, so the instance stayed `Running`:
+// Ready=True, readyReplicas=0, and every reconcile killed the pod again and
+// retried forever.  The migration intent must be persisted before the first
+// destructive step, which lets the normal failed/absent-job guard roll back to
+// the cluster that still holds the data.
+
+#[tokio::test]
+async fn failed_migration_begin_rolls_back_instead_of_reporting_ready() {
+    let name = "test-dbmig-begin-fail";
+    let ctx = TestContext::new(name).await;
+    let (c, ns) = (&ctx.client, ctx.ns.as_str());
+
+    ensure_secondary_cluster(c).await;
+
+    let ready_handle = fast_track_to_running(&ctx, &format!("{name}-init")).await;
+    ready_handle.abort();
+
+    // The destination refuses the version probe, the way a rotated superuser
+    // password does on the real clusters.
+    mock_pg().fail_detect_major_version(
+        "secondary.local",
+        "password authentication failed (test injection)",
+    );
+
+    patch_instance_spec(c, ns, name, json!({"database": {"cluster": "secondary"}})).await;
+
+    let api: Api<OdooInstance> = Api::namespaced(c.clone(), ns);
+    let reverted = wait_for(TIMEOUT, POLL, || {
+        let api = api.clone();
+        async move {
+            api.get(name).await.ok().is_some_and(|i| {
+                i.spec.database.as_ref().and_then(|d| d.cluster.as_deref()) == Some("default")
+            })
+        }
+    })
+    .await;
+    mock_pg().clear_detect_major_version_failure("secondary.local");
+
+    assert!(
+        reverted,
+        "a migration whose first probe fails must roll the spec back to the source cluster: \
+         with the phase left at Running the instance keeps reporting Ready=True and retries forever"
+    );
+}
