@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.1.6](https://github.com/XtremXpert/odoo-operator/compare/v3.1.5...v3.1.6) (2026-12-05)
+
+
+### Bug Fixes
+
+* **migration:** conserver la base source après une bascule ([70fa7ba](https://github.com/XtremXpert/odoo-operator/commit/70fa7badc2518e2130072a584f34f4cfefc0712c))
+* **migration:** conserver la base source après une bascule ([e3b5662](https://github.com/XtremXpert/odoo-operator/commit/e3b5662bc1cf300c323c8887e90cd984f27437ef))
+
 ## [3.1.5](https://github.com/XtremXpert/odoo-operator/compare/v3.1.4...v3.1.5) (2026-12-05)
 
 
