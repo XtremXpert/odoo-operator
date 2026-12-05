@@ -1,8 +1,9 @@
 //! FinalizingDatabaseMigration state — migration Job succeeded, switching over.
 //!
 //! The `ensure()` method keeps deployments at zero.  The transition actions
-//! clean up the migration Job, delete the old role on the source cluster,
-//! and update `status.activeCluster` so the mismatch guard clears.
+//! clean up the migration Job, keep the source role and database (opt-out
+//! annotation `odoo.bemade.org/drop-source-database`), and update
+//! `status.activeCluster` so the mismatch guard clears.
 
 use async_trait::async_trait;
 use k8s_openapi::api::batch::v1::Job;
@@ -69,30 +70,55 @@ pub async fn complete_database_migration(instance: &OdooInstance, ctx: &Context)
         warn!(%inst_name, %creds_secret, %e, "failed to delete migration credentials secret");
     }
 
-    // 3. Clean up old role/database on the source cluster (best-effort).
+    // 3. Keep the source role and database, unless explicitly told otherwise.
+    //
+    //    This used to call `delete_role` on the old cluster. `delete_role` first
+    //    drops every database owned by the role, so a successful migration
+    //    destroyed the last local copy of the data: no rollback, nothing to
+    //    compare against. Seen on 2026-12-05 — six databases, maison included,
+    //    vanished from the `main` cluster the moment their instances switched.
+    //
+    //    A migration is a move, but the operator must not be the one deciding
+    //    the copy is disposable: the source costs disk and buys a rollback.
+    //    Opt out with the annotation `odoo.bemade.org/drop-source-database:
+    //    "true"` when the source really is to be reclaimed.
+    const DROP_SOURCE_ANNOTATION: &str = "odoo.bemade.org/drop-source-database";
     if let Some(ref old_cluster_name) = instance
         .status
         .as_ref()
         .and_then(|s| s.migration_previous_cluster.clone())
     {
-        match load_postgres_cluster_by_name(ctx, old_cluster_name).await {
-            Ok(old_pg) => {
-                let username = odoo_username(&ns, &inst_name);
-                if let Err(e) = ctx.postgres.delete_role(&old_pg, &username).await {
+        let drop_source = instance
+            .metadata
+            .annotations
+            .as_ref()
+            .and_then(|a| a.get(DROP_SOURCE_ANNOTATION))
+            .is_some_and(|v| v == "true");
+        if drop_source {
+            match load_postgres_cluster_by_name(ctx, old_cluster_name).await {
+                Ok(old_pg) => {
+                    let username = odoo_username(&ns, &inst_name);
+                    if let Err(e) = ctx.postgres.delete_role(&old_pg, &username).await {
+                        warn!(
+                            %inst_name, %old_cluster_name, %e,
+                            "failed to drop old role on source cluster — manual cleanup may be needed"
+                        );
+                    } else {
+                        info!(%inst_name, %old_cluster_name, "dropped old role on source cluster");
+                    }
+                }
+                Err(e) => {
                     warn!(
                         %inst_name, %old_cluster_name, %e,
-                        "failed to delete old role on source cluster — manual cleanup may be needed"
+                        "failed to load old cluster config — cannot drop old role"
                     );
-                } else {
-                    info!(%inst_name, %old_cluster_name, "deleted old role on source cluster");
                 }
             }
-            Err(e) => {
-                warn!(
-                    %inst_name, %old_cluster_name, %e,
-                    "failed to load old cluster config — cannot clean up old role"
-                );
-            }
+        } else {
+            info!(
+                %inst_name, %old_cluster_name,
+                "keeping the source role and database after the migration"
+            );
         }
     }
 

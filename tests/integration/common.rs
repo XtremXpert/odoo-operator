@@ -361,6 +361,8 @@ pub struct MockPostgresManager {
     refresh_temp_sweeps: RwLock<HashMap<String, usize>>,
     // cluster host -> error message to return from detect_server_major_version.
     major_version_failures: RwLock<HashMap<String, String>>,
+    // usernames whose delete_role was called, in order.
+    deleted_roles: RwLock<Vec<String>>,
 }
 
 impl MockPostgresManager {
@@ -421,6 +423,16 @@ impl MockPostgresManager {
     pub fn clear_detect_major_version_failure(&self, host: &str) {
         self.major_version_failures.write().unwrap().remove(host);
     }
+
+    /// Usernames for which `delete_role` has been called since the last clear.
+    pub fn deleted_roles(&self) -> Vec<String> {
+        self.deleted_roles.read().unwrap().clone()
+    }
+
+    #[allow(dead_code)]
+    pub fn clear_deleted_roles(&self) {
+        self.deleted_roles.write().unwrap().clear();
+    }
 }
 
 #[async_trait::async_trait]
@@ -430,6 +442,10 @@ impl PostgresManager for MockPostgresManager {
     }
 
     async fn delete_role(&self, _: &PostgresClusterConfig, username: &str) -> PgResult<()> {
+        self.deleted_roles
+            .write()
+            .unwrap()
+            .push(username.to_string());
         if let Some(msg) = self
             .delete_role_failures
             .read()
