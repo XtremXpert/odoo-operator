@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.1.5](https://github.com/XtremXpert/odoo-operator/compare/v3.1.4...v3.1.5) (2026-12-05)
+
+
+### Bug Fixes
+
+* **pg-tools:** tirer l'image à chaque Job, jamais la version en cache ([b58f7da](https://github.com/XtremXpert/odoo-operator/commit/b58f7dadb309d2b367e0a3af079c20d8f69eb1e3))
+* **pg-tools:** tirer l'image à chaque Job, jamais la version en cache ([2b1805d](https://github.com/XtremXpert/odoo-operator/commit/2b1805d3f9652c9b26d940cbedd01908e6f4663d))
+
 ## [3.1.4](https://github.com/XtremXpert/odoo-operator/compare/v3.1.3...v3.1.4) (2026-12-05)
 
 
