@@ -239,6 +239,7 @@ impl State for BackingUp {
                 Container {
                     name: "dump".into(),
                     image: Some(dump_image),
+                    image_pull_policy: Some("Always".into()),
                     command: Some(vec!["/bin/sh".into(), "-c".into(), DUMP_SCRIPT.into()]),
                     env: Some(dump_env),
                     volume_mounts: Some(vec![workspace_mount.clone()]),

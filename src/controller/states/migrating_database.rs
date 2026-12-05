@@ -320,6 +320,13 @@ fn build_migration_job(
                     containers: vec![Container {
                         name: "migrate-db".to_string(),
                         image: Some(image.to_string()),
+                        // Always: the tools image is a moving tag, and a node
+                        // with an older minor cached would hand pg_dump/pg_restore
+                        // a version older than the server — see the note on
+                        // pg_tools_image(). Seen on 2026-12-05: the job used a
+                        // cached 17.11 against a 17.12 source and the restore
+                        // failed on every column carrying pg_attver.
+                        image_pull_policy: Some("Always".to_string()),
                         command: Some(vec!["/bin/sh".to_string(), "-c".to_string()]),
                         args: Some(vec![MIGRATE_SCRIPT.to_string()]),
                         env: Some(env_vars),

@@ -267,6 +267,7 @@ impl State for Restoring {
         init_containers.push(Container {
             name: "load-db".into(),
             image: Some(pg_image),
+            image_pull_policy: Some("Always".into()),
             command: Some(vec!["/bin/sh".into(), "-c".into(), LOAD_DB_SCRIPT.into()]),
             env: Some(load_env),
             volume_mounts: Some(vec![workspace_mount.clone()]),
