@@ -2,6 +2,28 @@ apiVersion: v1
 entries:
   odoo-operator:
   - apiVersion: v2
+    appVersion: 3.1.4
+    created: "2026-12-05T16:17:28.417218476Z"
+    description: A Kubernetes operator for managing Odoo instances
+    digest: bb06182178564c603e3b826a19dc4566e650d4cae33651759024bb33bba37bb4
+    home: https://github.com/XtremXpert/odoo-operator
+    keywords:
+    - odoo
+    - operator
+    - kubernetes
+    - bemade
+    maintainers:
+    - email: marc@bemade.org
+      name: Bemade Inc.
+      url: https://bemade.org
+    name: odoo-operator
+    sources:
+    - https://github.com/bemade/odoo-operator
+    type: application
+    urls:
+    - https://github.com/XtremXpert/odoo-operator/releases/download/odoo-operator-3.1.4/odoo-operator-3.1.4.tgz
+    version: 3.1.4
+  - apiVersion: v2
     appVersion: 3.1.3
     created: "2026-12-05T14:40:37.828189686Z"
     description: A Kubernetes operator for managing Odoo instances
@@ -133,4 +155,4 @@ entries:
     urls:
     - https://github.com/XtremXpert/odoo-operator/releases/download/odoo-operator-3.0.0/odoo-operator-3.0.0.tgz
     version: 3.0.0
-generated: "2026-12-05T14:40:37.828220443Z"
+generated: "2026-12-05T16:17:28.417233678Z"
