@@ -6,6 +6,18 @@ use tracing::{debug, info, warn};
 use crate::error::{Error, Result};
 
 /// Per-cluster entry from the postgres-clusters Secret.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PostgresClusterConfig {
+    pub host: String,
+    pub port: i32,
+    pub admin_user: String,
+    pub admin_password: String,
+    #[serde(default)]
+    pub default: bool,
+}
+
+/// One entry of `clusters.yaml` before resolution.
 ///
 /// `adminPassword` may be given literally, or — preferred — through
 /// `adminPasswordSecretRef`, pointing at the Secret that already holds the
@@ -15,7 +27,7 @@ use crate::error::{Error, Result};
 /// instance on 2026-12-06.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PostgresClusterConfig {
+pub struct RawClusterConfig {
     pub host: String,
     pub port: i32,
     pub admin_user: String,
@@ -27,6 +39,20 @@ pub struct PostgresClusterConfig {
     pub admin_password_secret_ref: Option<AdminPasswordSecretRef>,
     #[serde(default)]
     pub default: bool,
+}
+
+impl RawClusterConfig {
+    /// Turn a resolved entry into the connection config the rest of the
+    /// operator uses.
+    pub fn into_config(self) -> PostgresClusterConfig {
+        PostgresClusterConfig {
+            host: self.host,
+            port: self.port,
+            admin_user: self.admin_user,
+            admin_password: self.admin_password,
+            default: self.default,
+        }
+    }
 }
 
 /// Reference to a Secret key in the operator namespace holding a cluster's
@@ -1018,20 +1044,22 @@ mod tests {
     /// The literal form keeps working, so existing registries need no change.
     #[test]
     fn cluster_config_accepts_literal_password() {
-        let cfg: PostgresClusterConfig = serde_yaml::from_str(
+        let cfg: RawClusterConfig = serde_yaml::from_str(
             "host: db port: 5432 adminUser: postgres adminPassword: secret default: true",
         )
         .unwrap();
         assert_eq!(cfg.admin_password, "secret");
         assert!(cfg.admin_password_secret_ref.is_none());
         assert!(cfg.default);
+        let resolved = cfg.into_config();
+        assert_eq!(resolved.admin_password, "secret");
     }
 
     /// The preferred form names the Secret that already holds the password, so
     /// the registry cannot drift from a rotation.
     #[test]
     fn cluster_config_accepts_password_secret_ref() {
-        let cfg: PostgresClusterConfig = serde_yaml::from_str(
+        let cfg: RawClusterConfig = serde_yaml::from_str(
             r#"
 host: db
 port: 5432

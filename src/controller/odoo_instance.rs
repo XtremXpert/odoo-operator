@@ -37,7 +37,7 @@ use crate::crd::odoo_staging_refresh_job::OdooStagingRefreshJob;
 use crate::crd::odoo_upgrade_job::OdooUpgradeJob;
 use crate::error::{Error, Result};
 use crate::helpers::{odoo_username, OperatorDefaults};
-use crate::postgres::{PostgresClusterConfig, PostgresManager};
+use crate::postgres::{PostgresClusterConfig, PostgresManager, RawClusterConfig};
 
 use super::child_resources;
 use super::helpers::{controller_owner_ref, cron_depl_name, FIELD_MANAGER};
@@ -923,15 +923,16 @@ async fn load_all_postgres_clusters(
         .get("clusters.yaml")
         .ok_or_else(|| Error::config("postgres-clusters secret missing clusters.yaml key"))?;
     let yaml_str = String::from_utf8_lossy(&raw.0);
-    let mut clusters: BTreeMap<String, PostgresClusterConfig> = serde_yaml::from_str(&yaml_str)?;
+    let raw_clusters: BTreeMap<String, RawClusterConfig> = serde_yaml::from_str(&yaml_str)?;
+    let mut clusters = BTreeMap::new();
 
     // Resolve adminPasswordSecretRef entries. Pointing at the Secret that
     // already holds the cluster's admin password (CNPG: `<cluster>-superuser`)
     // keeps a single source of truth: a rotated password can no longer leave
     // this registry stale, which is exactly how `maison` failed to migrate on
     // 2026-12-05 and the probe instance on 2026-12-06.
-    for (name, cfg) in clusters.iter_mut() {
-        if let Some(reference) = cfg.admin_password_secret_ref.clone() {
+    for (name, mut cfg) in raw_clusters {
+        if let Some(reference) = cfg.admin_password_secret_ref.take() {
             let referenced = secrets.get(&reference.name).await.map_err(|e| {
                 Error::config(format!(
                     "cluster {name:?}: reading secret {:?}: {e}",
@@ -955,6 +956,7 @@ async fn load_all_postgres_clusters(
                 "cluster {name:?}: neither adminPassword nor adminPasswordSecretRef is set"
             )));
         }
+        clusters.insert(name, cfg.into_config());
     }
 
     Ok(clusters)
