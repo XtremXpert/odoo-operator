@@ -83,6 +83,22 @@ pub async fn begin_database_migration(instance: &OdooInstance, ctx: &Context) ->
         })?;
     let (new_cluster_name, new_pg) =
         super::super::odoo_instance::load_postgres_cluster(ctx, instance).await?;
+    let old_pg = load_postgres_cluster_by_name(ctx, old_cluster_name).await?;
+
+    // Reach both clusters *before* anything is torn down: a dead target or a
+    // stale admin password must cost a message, not an outage.  Before this
+    // check, a wrong credential scaled the instance down, failed the Job and
+    // rolled back — the customer paid a restart for a config typo.
+    ctx.postgres.probe_connection(&old_pg).await.map_err(|e| {
+        crate::error::Error::config(format!(
+            "database migration refused: source cluster {old_cluster_name:?} is unreachable: {e}"
+        ))
+    })?;
+    ctx.postgres.probe_connection(&new_pg).await.map_err(|e| {
+        crate::error::Error::config(format!(
+            "database migration refused: target cluster {new_cluster_name:?} is unreachable: {e}"
+        ))
+    })?;
 
     // Persist the migration *before* the first destructive step.
     //
@@ -113,8 +129,6 @@ pub async fn begin_database_migration(instance: &OdooInstance, ctx: &Context) ->
         &Patch::Merge(&intent),
     )
     .await?;
-
-    let old_pg = load_postgres_cluster_by_name(ctx, old_cluster_name).await?;
 
     // Scale down both deployments, then wait for the pods to actually go away.
     // Scaling only patches `replicas: 0`; Odoo shuts down gracefully and keeps

@@ -3,18 +3,39 @@ use tokio_postgres::error::SqlState;
 use tokio_postgres::NoTls;
 use tracing::{debug, info, warn};
 
-use crate::error::Result;
+use crate::error::{Error, Result};
 
 /// Per-cluster entry from the postgres-clusters Secret.
+///
+/// `adminPassword` may be given literally, or — preferred — through
+/// `adminPasswordSecretRef`, pointing at the Secret that already holds the
+/// cluster's admin password (for CNPG: `<cluster>-superuser`). The literal form
+/// duplicates the truth, and a rotated password then silently breaks every
+/// migration that targets the cluster: `maison` on 2026-12-05, the probe
+/// instance on 2026-12-06.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PostgresClusterConfig {
     pub host: String,
     pub port: i32,
     pub admin_user: String,
+    /// Literal password. Optional when `adminPasswordSecretRef` is set.
+    #[serde(default)]
     pub admin_password: String,
+    /// Preferred: where to read the admin password instead of the literal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub admin_password_secret_ref: Option<AdminPasswordSecretRef>,
     #[serde(default)]
     pub default: bool,
+}
+
+/// Reference to a Secret key in the operator namespace holding a cluster's
+/// admin password.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminPasswordSecretRef {
+    pub name: String,
+    pub key: String,
 }
 
 /// Parameters for provisioning a read-only Postgres role on a tenant database.
@@ -39,6 +60,16 @@ pub trait PostgresManager: Send + Sync {
     ) -> Result<()>;
 
     async fn delete_role(&self, pg: &PostgresClusterConfig, username: &str) -> Result<()>;
+
+    /// Reachability check with the admin credentials, used *before* a database
+    /// migration scales the instance down: a dead target or a stale password
+    /// must cost a message, not an outage.
+    ///
+    /// Default: no-op, so test doubles that never touch a real server do not
+    /// have to implement it.
+    async fn probe_connection(&self, _pg: &PostgresClusterConfig) -> Result<()> {
+        Ok(())
+    }
 
     /// Returns whether a database with `db_name` exists on the cluster.
     /// Distinguishes "definitely absent" (`Ok(false)`) from "cannot reach
@@ -390,6 +421,30 @@ impl PostgresManager for PgPostgresManager {
             // on every reconcile.
             Err(e) => debug!(%db_name, %e, "could not mark unaccent() IMMUTABLE"),
         }
+        Ok(())
+    }
+
+    async fn probe_connection(&self, pg: &PostgresClusterConfig) -> Result<()> {
+        let connstr = format!(
+            "host={} port={} user={} password={} dbname=postgres connect_timeout=5",
+            pg.host, pg.port, pg.admin_user, pg.admin_password
+        );
+        let (client, connection) = tokio_postgres::connect(&connstr, NoTls)
+            .await
+            .map_err(|e| {
+                Error::config(format!("cluster {}:{} injoignable: {e}", pg.host, pg.port))
+            })?;
+        tokio::spawn(async move {
+            if let Err(e) = connection.await {
+                warn!("postgres connection error: {e}");
+            }
+        });
+        client.simple_query("SELECT 1").await.map_err(|e| {
+            Error::config(format!(
+                "cluster {}:{} refuse la requête: {e}",
+                pg.host, pg.port
+            ))
+        })?;
         Ok(())
     }
 
@@ -953,5 +1008,43 @@ impl PostgresManager for NoopPostgresManager {
         _: &str,
     ) -> Result<()> {
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The literal form keeps working, so existing registries need no change.
+    #[test]
+    fn cluster_config_accepts_literal_password() {
+        let cfg: PostgresClusterConfig = serde_yaml::from_str(
+            "host: db port: 5432 adminUser: postgres adminPassword: secret default: true",
+        )
+        .unwrap();
+        assert_eq!(cfg.admin_password, "secret");
+        assert!(cfg.admin_password_secret_ref.is_none());
+        assert!(cfg.default);
+    }
+
+    /// The preferred form names the Secret that already holds the password, so
+    /// the registry cannot drift from a rotation.
+    #[test]
+    fn cluster_config_accepts_password_secret_ref() {
+        let cfg: PostgresClusterConfig = serde_yaml::from_str(
+            r#"
+host: db
+port: 5432
+adminUser: postgres
+adminPasswordSecretRef:
+  name: migration-target-superuser
+  key: password
+"#,
+        )
+        .unwrap();
+        assert!(cfg.admin_password.is_empty());
+        let reference = cfg.admin_password_secret_ref.unwrap();
+        assert_eq!(reference.name, "migration-target-superuser");
+        assert_eq!(reference.key, "password");
     }
 }
