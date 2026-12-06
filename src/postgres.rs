@@ -1045,7 +1045,13 @@ mod tests {
     #[test]
     fn cluster_config_accepts_literal_password() {
         let cfg: RawClusterConfig = serde_yaml::from_str(
-            "host: db port: 5432 adminUser: postgres adminPassword: secret default: true",
+            r#"
+host: db
+port: 5432
+adminUser: postgres
+adminPassword: secret
+default: true
+"#,
         )
         .unwrap();
         assert_eq!(cfg.admin_password, "secret");
