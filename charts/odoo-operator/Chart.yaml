@@ -2,8 +2,8 @@ apiVersion: v2
 name: odoo-operator
 description: A Kubernetes operator for managing Odoo instances
 type: application
-version: 3.1.6
-appVersion: 3.1.6
+version: 3.1.7
+appVersion: 3.1.7
 keywords:
   - odoo
   - operator

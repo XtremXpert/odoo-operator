@@ -1,5 +1,14 @@
 # Changelog
 
+## [3.1.7](https://github.com/XtremXpert/odoo-operator/compare/v3.1.6...v3.1.7) (2026-12-06)
+
+
+### Bug Fixes
+
+* **migration:** garder PostgresClusterConfig inchangé pour ne pas casser les tests ([#24](https://github.com/XtremXpert/odoo-operator/issues/24)) ([0e2329d](https://github.com/XtremXpert/odoo-operator/commit/0e2329da6d783542a6df7d81b07d410036156a10))
+* **migration:** refuser la bascule si le cluster cible est injoignable ([501b5f8](https://github.com/XtremXpert/odoo-operator/commit/501b5f88d94be4ac41da93a10d49ffc9713791be))
+* **migration:** refuser la bascule si le cluster cible est injoignable ([ec1097b](https://github.com/XtremXpert/odoo-operator/commit/ec1097b16f17530b74c4bceb06dde402f495345e))
+
 ## [3.1.6](https://github.com/XtremXpert/odoo-operator/compare/v3.1.5...v3.1.6) (2026-12-05)
 
 
