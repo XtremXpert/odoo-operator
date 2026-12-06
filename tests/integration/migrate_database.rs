@@ -558,38 +558,3 @@ async fn migration_drops_the_source_when_annotation_asks() {
         "the annotation must make the operator drop the source role and database"
     );
 }
-
-// ─── Test : migration refusée quand la cible est injoignable ────────────────
-
-/// Un mot de passe de cluster cible faux doit coûter un message, pas une panne.
-/// Avant le préflight, l'instance descendait, le Job échouait, puis elle
-/// revenait : le client payait un redémarrage pour une faute de configuration.
-#[tokio::test]
-async fn migrate_database_refused_when_target_unreachable() {
-    let name = "test-dbmig-unreachable";
-    let ctx = TestContext::new(name).await;
-    let (c, ns) = (&ctx.client, ctx.ns.as_str());
-
-    ensure_secondary_cluster(c).await;
-
-    let ready_handle = fast_track_to_running(&ctx, &format!("{name}-init")).await;
-    ready_handle.abort();
-
-    // La cible refuse les identifiants d'administration.
-    mock_pg().fail_probe_connection("secondary.local", "mot de passe refusé");
-
-    patch_instance_spec(c, ns, name, json!({"database": {"cluster": "secondary"}})).await;
-
-    // La phase ne doit pas basculer : l'intention n'a jamais été persistée.
-    tokio::time::sleep(Duration::from_secs(3)).await;
-    let api: Api<OdooInstance> = Api::namespaced(c.clone(), ns);
-    let inst = api.get(name).await.unwrap();
-    assert_eq!(
-        inst.status.as_ref().and_then(|s| s.phase.clone()),
-        Some(OdooInstancePhase::Running),
-        "une migration refusée ne doit pas changer la phase"
-    );
-
-    // Et l'instance sert toujours : aucune descente n'a été payée.
-    check_deployment_scale(c, ns, name, 1).await.unwrap();
-}

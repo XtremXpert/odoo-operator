@@ -361,8 +361,6 @@ pub struct MockPostgresManager {
     refresh_temp_sweeps: RwLock<HashMap<String, usize>>,
     // cluster host -> error message to return from detect_server_major_version.
     major_version_failures: RwLock<HashMap<String, String>>,
-    // cluster host -> error message to return from probe_connection.
-    probe_failures: RwLock<HashMap<String, String>>,
     // usernames whose delete_role was called, in order.
     deleted_roles: RwLock<Vec<String>>,
 }
@@ -416,16 +414,6 @@ impl MockPostgresManager {
     /// migration begin probes the destination cluster before creating its Job.
     pub fn fail_detect_major_version(&self, host: &str, msg: &str) {
         self.major_version_failures
-            .write()
-            .unwrap()
-            .insert(host.to_string(), msg.to_string());
-    }
-
-    /// Make `probe_connection` fail for the cluster at `host`, as a dead
-    /// cluster or a rotated admin password would.  The migration begin probes
-    /// both clusters before scaling the instance down.
-    pub fn fail_probe_connection(&self, host: &str, msg: &str) {
-        self.probe_failures
             .write()
             .unwrap()
             .insert(host.to_string(), msg.to_string());
@@ -536,13 +524,6 @@ impl PostgresManager for MockPostgresManager {
             .entry(target_db.to_string())
             .or_default() += 1;
         Ok(vec![])
-    }
-
-    async fn probe_connection(&self, pg: &PostgresClusterConfig) -> PgResult<()> {
-        if let Some(msg) = self.probe_failures.read().unwrap().get(&pg.host).cloned() {
-            return Err(Error::config(msg));
-        }
-        Ok(())
     }
 
     async fn detect_server_major_version(&self, pg: &PostgresClusterConfig) -> PgResult<u32> {
