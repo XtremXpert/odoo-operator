@@ -923,7 +923,41 @@ async fn load_all_postgres_clusters(
         .get("clusters.yaml")
         .ok_or_else(|| Error::config("postgres-clusters secret missing clusters.yaml key"))?;
     let yaml_str = String::from_utf8_lossy(&raw.0);
-    Ok(serde_yaml::from_str(&yaml_str)?)
+    let mut clusters: BTreeMap<String, PostgresClusterConfig> = serde_yaml::from_str(&yaml_str)?;
+
+    // Resolve adminPasswordSecretRef entries. Pointing at the Secret that
+    // already holds the cluster's admin password (CNPG: `<cluster>-superuser`)
+    // keeps a single source of truth: a rotated password can no longer leave
+    // this registry stale, which is exactly how `maison` failed to migrate on
+    // 2026-12-05 and the probe instance on 2026-12-06.
+    for (name, cfg) in clusters.iter_mut() {
+        if let Some(reference) = cfg.admin_password_secret_ref.clone() {
+            let referenced = secrets.get(&reference.name).await.map_err(|e| {
+                Error::config(format!(
+                    "cluster {name:?}: reading secret {:?}: {e}",
+                    reference.name
+                ))
+            })?;
+            let value = referenced
+                .data
+                .as_ref()
+                .and_then(|d| d.get(&reference.key))
+                .ok_or_else(|| {
+                    Error::config(format!(
+                        "cluster {name:?}: secret {:?} has no key {:?}",
+                        reference.name, reference.key
+                    ))
+                })?;
+            cfg.admin_password = String::from_utf8_lossy(&value.0).into_owned();
+        }
+        if cfg.admin_password.is_empty() {
+            return Err(Error::config(format!(
+                "cluster {name:?}: neither adminPassword nor adminPasswordSecretRef is set"
+            )));
+        }
+    }
+
+    Ok(clusters)
 }
 
 /// Resolve the postgres cluster for the given instance (spec.database.cluster or default).
